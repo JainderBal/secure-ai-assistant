@@ -1,0 +1,6 @@
+# Stock Caddy has no rate limiter; build it in with xcaddy.
+FROM caddy:2.8.4-builder AS builder
+RUN xcaddy build --with github.com/mholt/caddy-ratelimit
+
+FROM caddy:2.8.4
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy

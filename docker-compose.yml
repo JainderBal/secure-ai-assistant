@@ -1,0 +1,151 @@
+# Secure local AI assistant — defense-in-depth demo
+#
+#   host 127.0.0.1:8443
+#          │
+#   [edge]  caddy  ── TLS, rate limits, security headers
+#          │
+#   [app]   gateway ── auth, guardrails, RAG, audit (FastAPI :8080, not published)
+#          │
+#   [data]  ollama, chroma ── internal only, no published ports, no internet
+#
+# Ollama models are pulled ONCE via the `setup` profile (see README), because the
+# runtime ollama container has no route to the internet.
+
+name: secure-ai
+
+networks:
+  edge:
+    # Only Caddy lives here; it is the single published entry point.
+    driver: bridge
+  app:
+    # Caddy <-> gateway. Internal: the gateway has no outbound internet either.
+    driver: bridge
+    internal: true
+  data:
+    # Gateway <-> Ollama/Chroma. Internal: no egress, no published ports.
+    driver: bridge
+    internal: true
+  setup:
+    # Used only by the one-shot model puller (profile: setup).
+    driver: bridge
+
+volumes:
+  caddy-data:
+  caddy-config:
+  ollama-models:
+  chroma-data:
+  gateway-data:
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: unless-stopped
+
+services:
+  caddy:
+    <<: *hardening
+    build:
+      context: ./caddy
+    image: secure-ai/caddy:local
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "127.0.0.1:8443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge
+      - app
+    depends_on:
+      - gateway
+
+  gateway:
+    <<: *hardening
+    build:
+      context: ./gateway
+    image: secure-ai/gateway:local
+    read_only: true
+    tmpfs:
+      - /tmp
+    env_file:
+      - .env
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      CHROMA_URL: http://chroma:8000
+      DB_PATH: /data/gateway.db
+    expose:
+      - "8080"
+    volumes:
+      - gateway-data:/data
+    networks:
+      - app
+      - data
+    depends_on:
+      - ollama
+      - chroma
+
+  ollama:
+    image: ollama/ollama:0.6.2
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+    volumes:
+      - ollama-models:/root/.ollama
+    networks:
+      - data
+
+  chroma:
+    image: chromadb/chroma:0.6.3
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+    volumes:
+      - chroma-data:/chroma/chroma
+    networks:
+      - data
+
+  # One-shot: `docker compose --profile setup run --rm ollama-pull`
+  # Shares the model volume with `ollama`, but sits on a network WITH internet.
+  ollama-pull:
+    image: ollama/ollama:0.6.2
+    profiles: ["setup"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve >/dev/null 2>&1 &
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama pull "$${OLLAMA_CHAT_MODEL}"
+        ollama pull "$${OLLAMA_EMBED_MODEL}"
+        ollama list
+    # Only the model names: this container has internet, so it never gets .env secrets.
+    environment:
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-llama3.2:1b}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+    volumes:
+      - ollama-models:/root/.ollama
+    networks:
+      - setup
+
+  # Real hashcat for the weak-hash demo, so nothing is installed on the Mac.
+  # No network at all; it only sees the demo wordlist.
+  hashcat:
+    build:
+      context: ./scripts/attacks/hashcat
+    image: secure-ai/hashcat:local
+    profiles: ["tools"]
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - ./scripts/attacks/wordlist.txt:/work/wordlist.txt:ro

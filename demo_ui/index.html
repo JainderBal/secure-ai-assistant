@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="console-session" content="__SESSION__">
+<title>Security Console</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><strong>Security Console</strong><span id="modePill" class="pill">Checking</span></div>
+  <div class="guards" id="guardBar" role="group" aria-label="Guardrail switches"></div>
+  <div class="presets">
+    <button id="allOn" class="btn small">All on</button>
+    <button id="allOff" class="btn small danger">All off</button>
+  </div>
+</header>
+<div id="notice" class="notice" role="status" hidden></div>
+<div class="layout">
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Security areas"></nav>
+  <main id="panels"></main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

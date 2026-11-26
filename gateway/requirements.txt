@@ -1,0 +1,8 @@
+fastapi==0.115.6
+uvicorn==0.32.1
+httpx==0.28.1
+python-multipart==0.0.20
+bcrypt==4.2.1
+PyJWT==2.10.1
+chromadb-client==0.6.3
+posthog==3.25.0
